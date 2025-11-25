@@ -1,10 +1,9 @@
-import { GoogleGenAI } from "@google/genai";
-
-const apiKey = process.env.API_KEY || '';
-const ai = new GoogleGenAI({ apiKey });
-
 export const getExplanation = async (question: string, userAnswer: string, correctAnswer: string): Promise<string> => {
-  if (!apiKey) return "请配置 API Key 以获取 AI 老师的讲解。";
+  const apiKey = process.env.key;
+  const baseUrl = process.env.BASE_URL;
+  const model = process.env.MODEL_NAME;
+
+  if (!apiKey) return "请配置 API 环境变量 (key) 以获取 AI 老师的讲解。";
 
   try {
     const prompt = `
@@ -18,14 +17,46 @@ export const getExplanation = async (question: string, userAnswer: string, corre
       Keep it fun and under 50 words. Use emojis.
     `;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
+    // Construct endpoint URL
+    // Handle cases where BASE_URL might be the root or the full path
+    let cleanBaseUrl = baseUrl || 'https://api.openai.com/v1';
+    if (cleanBaseUrl.endsWith('/')) {
+      cleanBaseUrl = cleanBaseUrl.slice(0, -1);
+    }
+
+    // Append standard chat completions path if not already present
+    // This supports both "https://api.example.com/v1" and "https://api.example.com/v1/chat/completions" styles
+    const endpoint = cleanBaseUrl.includes('/chat/completions') 
+      ? cleanBaseUrl 
+      : `${cleanBaseUrl}/chat/completions`;
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: model || 'gpt-3.5-turbo',
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 500
+      })
     });
 
-    return response.text || "AI 老师正在思考中...";
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error("AI API Error:", response.status, errorText);
+      return "AI 老师遇到了一点小问题，请稍后再试！";
+    }
+
+    const data = await response.json();
+    
+    // Extract content from OpenAI-compatible response format
+    const text = data.choices?.[0]?.message?.content;
+
+    return text || "AI 老师正在思考中...";
   } catch (error) {
-    console.error("Gemini API Error:", error);
+    console.error("AI Service Error:", error);
     return "AI 老师暂时掉线了，请稍后再试！";
   }
 };
